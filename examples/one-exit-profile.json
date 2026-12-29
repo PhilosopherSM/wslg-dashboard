@@ -1,0 +1,30 @@
+{
+  "title": "WSLg Dashboard",
+  "show_docker_sidebar": "auto",
+  "pinned": [],
+  "custom_apps": [
+    {
+      "id": "custom:firefox",
+      "name": "Firefox",
+      "command": "firefox --new-window about:blank",
+      "icon": "firefox",
+      "terminal": false,
+      "source": "custom"
+    },
+    {
+      "id": "custom:terminal",
+      "name": "Shell",
+      "command": "bash",
+      "icon": "utilities-terminal",
+      "terminal": true,
+      "source": "custom"
+    }
+  ],
+  "status_command": "",
+  "actions": [
+    {
+      "label": "Open Terminal",
+      "command": "wt.exe new-tab -- wsl.exe"
+    }
+  ]
+}
