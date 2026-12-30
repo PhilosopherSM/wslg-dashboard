@@ -36,6 +36,8 @@ Running a full nested desktop (XFCE / GNOME / VNC) in WSL traps every Linux wind
 
 ## Installation
 
+> Run the commands below inside your **Ubuntu WSL terminal**. No Windows-side configuration is needed — WSLg automatically adds **WSLg Dashboard (Ubuntu)** to your Windows Start Menu.
+
 ### Option 1: APT Repository (Recommended — supports `apt upgrade`)
 
 ```bash

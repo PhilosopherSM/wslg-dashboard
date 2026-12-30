@@ -36,6 +36,8 @@
 
 ## 安装方式
 
+> 以下命令均在 **Ubuntu WSL 终端** 内执行。**Windows 侧无需任何配置** —— 安装完成后 WSLg 会自动在 Windows 开始菜单中生成 **WSLg Dashboard (Ubuntu)** 快捷方式。
+
 ### 方式一：通过 APT 仓库安装（推荐，支持 `apt upgrade` 一键更新）
 
 ```bash
