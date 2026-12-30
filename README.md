@@ -7,7 +7,7 @@ A native Wayland app launcher for WSLg — launch Linux GUI apps on your WSL hos
 [![Wayland](https://img.shields.io/badge/Wayland-xdg--shell-34d399?style=flat-square)](#)
 [![GTK3](https://img.shields.io/badge/UI-GTK3-60a5fa?style=flat-square)](#)
 [![Platform](https://img.shields.io/badge/Platform-WSLg%20%2F%20Linux-a78bfa?style=flat-square)](#)
-[![License: MIT](https://img.shields.io/badge/License-MIT-slate?style=flat-square)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 
 English | [简体中文](README.zh-CN.md)
 

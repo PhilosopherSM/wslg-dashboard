@@ -165,7 +165,7 @@ class AboutDialog(Gtk.Dialog):
         rows: list[tuple[str, Gtk.Widget]] = [
             (tr.t("about_version"), Gtk.Label(label=f"v{__version__}", xalign=0)),
             (tr.t("about_author"), Gtk.Label(label="PhilosopherSM", xalign=0)),
-            (tr.t("about_license"), Gtk.Label(label="MIT License", xalign=0)),
+            (tr.t("about_license"), Gtk.Label(label="GNU GPL v3.0", xalign=0)),
             (tr.t("about_repo"), Gtk.LinkButton.new_with_label(REPO_URL, "PhilosopherSM/wslg-dashboard")),
         ]
         for idx, (k, widget) in enumerate(rows):
