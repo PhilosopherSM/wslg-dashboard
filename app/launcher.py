@@ -89,6 +89,9 @@ def launch_app(entry: dict[str, Any], container: str | None = None) -> None:
 
     if container:
         wrapped = (
+            f'if [ -S /display/wslg-runtime/wayland-0 ]; then '
+            f'export WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0; '
+            f'else export WAYLAND_DISPLAY=/display/wayland-0; fi; '
             f'if command -v setpriv >/dev/null 2>&1; then '
             f'exec setpriv --no-new-privs sh -lc {shlex.quote(cmd)}; '
             f'else exec sh -lc {shlex.quote(cmd)}; fi'
@@ -96,7 +99,6 @@ def launch_app(entry: dict[str, Any], container: str | None = None) -> None:
         subprocess.Popen(
             [
                 "docker", "exec", "-d",
-                "-e", "WAYLAND_DISPLAY=/display/wayland-0",
                 "-e", "GTK_IM_MODULE=",
                 "-e", "MOZ_ENABLE_WAYLAND=1",
                 container, "sh", "-lc", wrapped,
@@ -145,11 +147,11 @@ def launch_app_elevated(entry: dict[str, Any], password: str, container: str | N
         subprocess.Popen(
             [
                 "docker", "exec", "-d", container,
-                "sudo", "-n", "env",
-                "WAYLAND_DISPLAY=/display/wayland-0",
-                "GTK_IM_MODULE=",
-                "MOZ_ENABLE_WAYLAND=1",
-                "sh", "-lc", cmd,
+                "sudo", "-n", "sh", "-lc",
+                f'if [ -S /display/wslg-runtime/wayland-0 ]; then '
+                f'export WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0; '
+                f'else export WAYLAND_DISPLAY=/display/wayland-0; fi; '
+                f'export GTK_IM_MODULE= MOZ_ENABLE_WAYLAND=1; exec sh -lc {shlex.quote(cmd)}',
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
         )
