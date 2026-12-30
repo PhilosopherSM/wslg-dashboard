@@ -618,6 +618,21 @@ class DashboardWindow(Gtk.Window):
         self._rebuild_library_list(query)
         self._update_subtitle()
 
+    @staticmethod
+    def _matches_query(entry: dict[str, Any], query: str) -> bool:
+        if not query:
+            return True
+        if query in entry["name"].lower():
+            return True
+        # Also allow matching the executable basename by prefix (e.g. 'kgx' -> Console, 'naut' -> Files)
+        # without falsely matching CLI flags like --password-store or --ozone-platform.
+        cmd = entry.get("command", "").strip()
+        if cmd:
+            exe = os.path.basename(cmd.split()[0]).lower()
+            if exe.startswith(query):
+                return True
+        return False
+
     def _rebuild_home_grid(self, query: str) -> None:
         for child in self.flow.get_children():
             self.flow.remove(child)
@@ -625,10 +640,10 @@ class DashboardWindow(Gtk.Window):
         pinned = set(self.cfg.get("pinned") or [])
         icon_px = round(40 * self.ui_scale)
         items = self.home_space_apps()
-        self.headerbar.set_subtitle(f"Home · {len(items)} apps")
+        self.headerbar.set_subtitle(self.tr.t("subtitle_home", count=len(items)))
 
         for entry in items:
-            if query and query not in entry["name"].lower() and query not in entry.get("command", "").lower():
+            if not self._matches_query(entry, query):
                 continue
             btn = Gtk.Button()
             sc = btn.get_style_context()
@@ -663,7 +678,7 @@ class DashboardWindow(Gtk.Window):
         icon_px = round(26 * self.ui_scale)
 
         for entry in all_apps:
-            if query and query not in entry["name"].lower() and query not in entry.get("command", "").lower():
+            if not self._matches_query(entry, query):
                 continue
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             row.get_style_context().add_class("action-btn")
