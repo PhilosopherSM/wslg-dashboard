@@ -36,19 +36,26 @@ Running a full nested desktop (XFCE / GNOME / VNC) in WSL traps every Linux wind
 
 ## Installation
 
-### Option 1: `.deb` Package via `apt` (Recommended)
-
-Download `wslg-dashboard.deb` from [Releases](https://github.com/PhilosopherSM/wslg-dashboard/releases) (or build locally with `./scripts/build-deb.sh`) and install with APT:
+### Option 1: APT Repository (Recommended — supports `apt upgrade`)
 
 ```bash
-sudo apt install ./wslg-dashboard.deb
+echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
+sudo apt update && sudo apt install -y wslg-dashboard
 wslg-dashboard --check
 wslg-dashboard
 ```
 
-Uninstall anytime with `sudo apt remove wslg-dashboard`.
+Update anytime with `sudo apt update && sudo apt upgrade wslg-dashboard`, or uninstall with `sudo apt remove wslg-dashboard`.
 
-### Option 2: Install from Source
+### Option 2: Direct `.deb` Package
+
+Download `wslg-dashboard.deb` from [Releases](https://github.com/PhilosopherSM/wslg-dashboard/releases) (or build locally with `./scripts/build-deb.sh`) and install:
+
+```bash
+sudo apt install ./wslg-dashboard.deb
+```
+
+### Option 3: Install from Source
 
 ```bash
 sudo apt update && sudo apt install -y python3-gi gir1.2-gtk-3.0 adwaita-icon-theme

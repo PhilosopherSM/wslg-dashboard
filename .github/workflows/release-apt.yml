@@ -1,0 +1,143 @@
+name: Release .deb & Publish APT Repo
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-apt-release"
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" \
+            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" .
+
+      - name: Install build & test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gtk-3.0 adwaita-icon-theme dpkg-dev apt-utils gnupg
+
+      - name: Run unit tests
+        run: python3 -W error -m unittest discover -s tests -v
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${{ inputs.version }}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .deb package
+        run: |
+          chmod +x scripts/build-deb.sh
+          ./scripts/build-deb.sh "${{ steps.ver.outputs.version }}"
+          cp dist/wslg-dashboard.deb "dist/wslg-dashboard_${{ steps.ver.outputs.version }}_all.deb"
+          dpkg-deb --info dist/wslg-dashboard.deb
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/wslg-dashboard.deb "dist/wslg-dashboard_${{ steps.ver.outputs.version }}_all.deb" --clobber
+          else
+            gh release create "$TAG" dist/wslg-dashboard.deb "dist/wslg-dashboard_${{ steps.ver.outputs.version }}_all.deb" \
+              --title "WSLg Dashboard ${TAG}" \
+              --generate-notes
+          fi
+
+      - name: Build APT repository tree
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          SITE="_apt_site"
+          mkdir -p "$SITE/pool/main/w/wslg-dashboard" "$SITE/dists/stable/main/binary-all"
+          cp "dist/wslg-dashboard_${VER}_all.deb" "$SITE/pool/main/w/wslg-dashboard/"
+
+          (
+            cd "$SITE"
+            dpkg-scanpackages --arch all pool/ > dists/stable/main/binary-all/Packages
+            gzip -9c dists/stable/main/binary-all/Packages > dists/stable/main/binary-all/Packages.gz
+
+            apt-ftparchive \
+              -o APT::FTPArchive::Release::Origin="WSLg Dashboard" \
+              -o APT::FTPArchive::Release::Label="WSLg Dashboard" \
+              -o APT::FTPArchive::Release::Suite="stable" \
+              -o APT::FTPArchive::Release::Codename="stable" \
+              -o APT::FTPArchive::Release::Architectures="all" \
+              -o APT::FTPArchive::Release::Components="main" \
+              release dists/stable > dists/stable/Release
+
+            if [[ -n "${APT_GPG_PRIVATE_KEY:-}" ]]; then
+              printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+              KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '$1=="sec"{print $5; exit}')"
+              gpg --batch --yes --armor --export "$KEY_ID" > public.gpg
+              gpg --batch --yes --digest-algo SHA256 -abs -u "$KEY_ID" -o dists/stable/Release.gpg dists/stable/Release
+              gpg --batch --yes --digest-algo SHA256 --clearsign -u "$KEY_ID" -o dists/stable/InRelease dists/stable/Release
+            fi
+          )
+
+          cat > "$SITE/index.html" << 'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8"/>
+            <title>WSLg Dashboard APT Repository</title>
+            <style>
+              body { font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 20px; color: #0f172a; line-height: 1.6; }
+              pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 10px; overflow-x: auto; }
+              a { color: #2563eb; }
+            </style>
+          </head>
+          <body>
+            <h1>WSLg Dashboard APT Repository</h1>
+            <p>Install and keep <strong>WSLg Dashboard</strong> up to date via APT on Ubuntu / WSLg:</p>
+            <pre>echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
+          sudo apt update &amp;&amp; sudo apt install -y wslg-dashboard</pre>
+            <p>Project homepage: <a href="https://github.com/PhilosopherSM/wslg-dashboard">github.com/PhilosopherSM/wslg-dashboard</a></p>
+          </body>
+          </html>
+          HTML
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _apt_site
+
+  deploy-pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy APT repo to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

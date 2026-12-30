@@ -36,19 +36,26 @@
 
 ## 安装方式
 
-### 方式一：通过 `apt` 安装 `.deb` 包（推荐）
-
-从 [Releases](https://github.com/PhilosopherSM/wslg-dashboard/releases) 下载 `wslg-dashboard.deb`（或本地运行 `./scripts/build-deb.sh` 构建），用 `apt` 一键安装：
+### 方式一：通过 APT 仓库安装（推荐，支持 `apt upgrade` 一键更新）
 
 ```bash
-sudo apt install ./wslg-dashboard.deb
+echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
+sudo apt update && sudo apt install -y wslg-dashboard
 wslg-dashboard --check
 wslg-dashboard
 ```
 
-随时可用 `sudo apt remove wslg-dashboard` 卸载。
+后续升级只需运行 `sudo apt update && sudo apt upgrade wslg-dashboard`，卸载执行 `sudo apt remove wslg-dashboard`。
 
-### 方式二：从源码安装
+### 方式二：直接下载 `.deb` 包安装
+
+从 [Releases](https://github.com/PhilosopherSM/wslg-dashboard/releases) 下载 `wslg-dashboard.deb`（或本地运行 `./scripts/build-deb.sh` 构建）：
+
+```bash
+sudo apt install ./wslg-dashboard.deb
+```
+
+### 方式三：从源码安装
 
 ```bash
 sudo apt update && sudo apt install -y python3-gi gir1.2-gtk-3.0 adwaita-icon-theme
