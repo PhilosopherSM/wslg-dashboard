@@ -118,6 +118,27 @@ menu menuitem:hover label, .menu menuitem:hover label {{
 separator {{
     background-color: {p['hdr_border']};
 }}
+tooltip, tooltip.background {{
+    background-color: {p['tile_bg']};
+    color: {p['fg']};
+    border: 1px solid {p['input_border']};
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+}}
+tooltip decoration {{
+    border-radius: 8px;
+    box-shadow: none;
+    border: none;
+}}
+tooltip > box {{
+    background-color: transparent;
+    padding: 4px 10px;
+}}
+tooltip label {{
+    color: {p['fg']};
+    font-size: {toast_px}px;
+    text-shadow: none;
+}}
 headerbar {{
     background-image: none;
     background-color: {p['hdr_bg']};
