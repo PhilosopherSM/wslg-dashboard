@@ -1,2 +1,2 @@
 """WSLg native Wayland windowed app launcher."""
-__version__ = "0.1.2"
+__version__ = "0.1.3"

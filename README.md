@@ -29,7 +29,8 @@ Running a full nested desktop (XFCE / GNOME / VNC) in WSL traps every Linux wind
 
 - **Home Screen + All Apps (A–Z) Library** — Segmented `[ Home | All Apps ]` switcher for instant zero-lag toggling; pin, remove from Home, or launch any app with `Run as Administrator...` from the right-click menu.
 - **Unified Space Switcher (`DOCKER` & `HOST`)** — Runs on the WSL host (containers never mount `docker.sock`), discovers running GUI Docker containers via a top-left dropdown, supports both native Linux `Console` and `Console (Windows)`, and isolates container apps under `setpriv --no-new-privs`.
-- **Event-Driven Refresh & Automatic Taskbar Icons** — Zero-polling refresh via Linux `inotify` (`Gio.FileMonitor`) and `docker events`, automatic 256×256 WSLg taskbar icon sync, and fast host launches (`ADW_DISABLE_PORTAL=1` + native Wayland socket).
+- **Automatic refresh and taskbar icons** — Dashboard watches `inotify` and `docker events`, reconnects after an engine restart and rescans for workspaces. Even when only Host is visible, open the space menu and choose **Rescan Spaces & Apps** to retry immediately. Docker discovery failures preserve the last successful list. Taskbar icons sync at 256×256.
+  Synced shortcuts use `wslg-dashboard --launch-docker CONTAINER APP_ID` to keep long application arguments out of the Windows taskbar command. The target container must be running. Opening its space updates older Dashboard-managed entries. If WSLg still uses a cached command, save work, quit Docker Desktop and restart WSL with `wsl --shutdown` in PowerShell. This stops all WSL distributions.
 - **Preferences, i18n & Non-Intrusive Updates** — Light/Dark themes, keyboard scaling (`Ctrl +` / `Ctrl -` / `Ctrl 0`), extensible JSON locales (`locales/en.json`, `locales/zh_CN.json`), and an About dialog with GitHub Releases update checks.
 
 ---
@@ -114,8 +115,8 @@ For high-DPI Windows 11 with CJK input or voice dictation, see [`docs/display.md
 
 - **HiDPI pointer hotspot alignment** (`weston-hotspot.patch`)
 - **Taskbar icon `app_id` matching** (`weston-taskbar-app-id.patch`)
-- **TSF direct-commit text bridge (`WSLDVCPlugin`)** — forwards no-preedit Windows TSF text commits for IME punctuation and voice-to-text tools (Openless, Hex, Windows Voice Typing)
-- **Screenshot clipboard bridge** (`Bridge-Claude-Screenshot.ps1`)
+- **Windows IME (`WSLDVCPlugin`)** — standalone Chinese punctuation tested; general dictation remains unverified
+- **Screenshot clipboard bridge** (`Bridge-Claude-Screenshot.ps1`) — optional helper, not automatically started by Dashboard
 
 </details>
 

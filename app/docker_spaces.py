@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-from typing import Any
+import threading
+import time
+from typing import Any, Callable
 
 from .desktop_scan import parse_desktop_text
 
@@ -34,24 +36,39 @@ def _friendly_label(name: str, labels: dict[str, str]) -> str:
 
 def list_gui_containers() -> list[dict[str, str]]:
     """Return running Docker containers that have a GUI display mount (Wayland/X11)."""
+    return discover_gui_containers() or []
+
+
+def discover_gui_containers() -> list[dict[str, str]] | None:
+    """An unavailable engine is different from a successful empty snapshot."""
     if not shutil.which("docker"):
-        return []
+        return None
     try:
-        ids_out = subprocess.check_output(
-            ["docker", "ps", "-q"], stderr=subprocess.DEVNULL, text=True, timeout=2
-        ).strip()
-        if not ids_out:
-            return []
-        raw = subprocess.check_output(
-            ["docker", "inspect"] + ids_out.splitlines(),
-            stderr=subprocess.DEVNULL, text=True, timeout=3,
-        )
-        items = json.loads(raw)
+        # A short-lived unrelated container can vanish between ps and inspect.
+        # Retry the snapshot once instead of dropping all the other spaces.
+        for attempt in range(2):
+            ids_out = subprocess.check_output(
+                ["docker", "ps", "-q"], stderr=subprocess.DEVNULL, text=True, timeout=2
+            ).strip()
+            if not ids_out:
+                return []
+            try:
+                raw = subprocess.check_output(
+                    ["docker", "inspect", "--type", "container"] + ids_out.splitlines(),
+                    stderr=subprocess.DEVNULL, text=True, timeout=3,
+                )
+                items = json.loads(raw)
+                break
+            except subprocess.CalledProcessError:
+                if attempt:
+                    raise
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
-        return []
+        return None
 
     spaces: list[dict[str, str]] = []
     for item in items:
+        if (item.get('State') or {}).get('Running') is False:
+            continue
         name = str(item.get("Name", "")).lstrip("/")
         config = item.get("Config") or {}
         labels = config.get("Labels") or {}
@@ -67,6 +84,56 @@ def list_gui_containers() -> list[dict[str, str]]:
         })
     spaces.sort(key=lambda s: (s["label"].lower(), s["container"].lower()))
     return spaces
+
+
+class DockerEvents:
+    """One blocking event stream, with bounded backoff only after disconnects."""
+
+    def __init__(self, changed: Callable[[], None]):
+        self.changed = changed
+        self.stopped = threading.Event()
+        self.process = None
+
+    def stop(self):
+        self.stopped.set()
+        proc = self.process
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+
+    def run(self):
+        delay = 1
+        while not self.stopped.is_set():
+            started = time.monotonic()
+            try:
+                # Replay events during subscription setup. Reconcile on every
+                # connection even if the desktop started while disconnected.
+                with subprocess.Popen([
+                    'docker', 'events', '--since', '2s', '--filter', 'type=container',
+                    '--filter', 'event=start', '--filter', 'event=stop', '--filter', 'event=die',
+                    '--filter', 'event=rename', '--format', '{{.Action}}',
+                ], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+                    self.process = proc
+                    if self.stopped.is_set():
+                        self.stop()
+                        return
+                    self.changed()
+                    for _ in proc.stdout:
+                        if self.stopped.is_set():
+                            return
+                        delay = 1
+                        self.changed()
+            except OSError:
+                pass
+            finally:
+                self.process = None
+            if time.monotonic() - started > 30:
+                delay = 1
+            if self.stopped.wait(delay):
+                return
+            delay = min(30, delay * 2)
 
 
 def scan_container_desktop_apps(container: str) -> list[dict[str, Any]]:

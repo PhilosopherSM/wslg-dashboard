@@ -18,6 +18,7 @@
   "menu_zoom_reset": "Reset Size (Ctrl 0)",
   "menu_custom_cmd": "New Custom Command...",
   "menu_rescan": "Rescan Spaces & Apps",
+  "docker_unavailable": "Docker is unavailable. Keeping the last workspace list and retrying.",
   "menu_preferences": "Preferences...",
   "menu_about": "About WSLg Dashboard",
   "toast_default": "Right-click any tile to pin, remove from Home, or run as admin.",

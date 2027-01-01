@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import subprocess
 import sys
 import threading
 from typing import Any
@@ -35,10 +34,10 @@ from app.askpass import prompt_for_password
 from app.config import load_config, save_config
 from app.desktop_scan import scan_desktop_apps
 from app.dialogs import AboutDialog, PreferencesDialog
-from app.docker_spaces import list_gui_containers, scan_container_desktop_apps
+from app.docker_spaces import DockerEvents, discover_gui_containers, list_gui_containers, scan_container_desktop_apps
 from app.env_detect import detect_environment
 from app.i18n import Translator
-from app.icon_sync import sync_container_icons
+from app.icon_sync import sync_container_icons, taskbar_command
 from app.launcher import launch_app, launch_app_elevated
 from app.single_instance import acquire_single_instance
 from app.styles import build_css
@@ -236,10 +235,15 @@ class DashboardWindow(Gtk.Window):
         self.connect("key-press-event", self.on_key_press)
         self._monitors: list[Gio.FileMonitor] = []
         self._debounce_id: int | None = None
-        self._start_event_watchers()
-
+        self._closing = False
+        self._scan_busy = self._scan_pending = self._scan_notify = False
+        self._docker_events = None
         self._refresh_spaces(initial=True)
         self.rebuild_view()
+        self._start_event_watchers()
+        self.connect('destroy', self._stop_event_watchers)
+        if not self.env_info['in_container']:
+            self.connect('focus-in-event', self._on_focus)
 
     def _build_main_pane(self) -> Gtk.Box:
         pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -319,7 +323,7 @@ class DashboardWindow(Gtk.Window):
         self._toast_timer_id: int | None = None
         return pane
 
-    def _refresh_spaces(self, initial: bool = False) -> None:
+    def _refresh_spaces(self, initial: bool = False, snapshot=None) -> None:
         """Discover available GUI Docker containers (when running on host) and build space menu."""
         if self.env_info["in_container"]:
             self.spaces = [{
@@ -331,7 +335,7 @@ class DashboardWindow(Gtk.Window):
             self.current_space = self.spaces[0]
             self.space_btn.set_sensitive(False)
         else:
-            docker_spaces = list_gui_containers()
+            docker_spaces = list_gui_containers() if snapshot is None else snapshot
             host_space = {
                 "id": "host",
                 "container": "",
@@ -345,22 +349,33 @@ class DashboardWindow(Gtk.Window):
                 still_exists = next((s for s in self.spaces if s["id"] == self.current_space["id"]), None)
                 self.current_space = still_exists or (docker_spaces[0] if docker_spaces else host_space)
 
-            menu = Gtk.Menu()
+            self._build_space_menu()
+
+        self._update_space_badge()
+        self._load_space_apps()
+
+    def _build_space_menu(self) -> None:
+        menu = self.space_btn.get_popup() or Gtk.Menu()
+        for child in menu.get_children():
+            menu.remove(child)
+        if self.spaces:
             for sp in self.spaces:
                 prefix = "● " if sp["id"] == self.current_space["id"] else "   "
                 mi = Gtk.MenuItem(label=f"{prefix}{sp['badge']}")
                 mi.connect("activate", lambda _m, s=sp: self.select_space(s))
                 menu.append(mi)
-            menu.show_all()
+            menu.append(Gtk.SeparatorMenuItem())
+        rescan = Gtk.MenuItem(label=self.tr.t('menu_rescan'))
+        rescan.connect('activate', self.on_rescan)
+        menu.append(rescan)
+        menu.show_all()
+        if self.space_btn.get_popup() is None:
             self.space_btn.set_popup(menu)
-            self.space_btn.set_sensitive(len(self.spaces) > 1)
-
-        self._update_space_badge()
-        self._load_space_apps()
+        self.space_btn.set_sensitive(True)
 
     def _update_space_badge(self) -> None:
         is_docker = self.current_space["badge"].startswith("DOCKER")
-        arrow = " ▾" if not self.env_info["in_container"] and len(self.spaces) > 1 else ""
+        arrow = " ▾" if not self.env_info["in_container"] else ""
         self.space_label.set_text(self.current_space["badge"] + arrow)
         sc = self.space_btn.get_style_context()
         sc.remove_class("env-badge-docker")
@@ -387,8 +402,13 @@ class DashboardWindow(Gtk.Window):
                 self.apps = raw
 
     def select_space(self, space: dict[str, str]) -> None:
+        if space not in self.spaces:
+            self._schedule_rescan()
+            return
         self.current_space = space
-        self._refresh_spaces(initial=False)
+        self._build_space_menu()
+        self._update_space_badge()
+        self._load_space_apps()
         self.rebuild_view()
         self.show_toast(f"Viewing {space['badge']}")
 
@@ -463,6 +483,8 @@ class DashboardWindow(Gtk.Window):
         self.cfg["language"] = self.tr.lang
         save_config(self.cfg)
         self.space_btn.set_tooltip_text(self.tr.t("tooltip_space_switcher"))
+        if not self.env_info['in_container']:
+            self._build_space_menu()
         self.theme_btn.set_tooltip_text(self.tr.t("tooltip_theme"))
         self.menu_btn.set_tooltip_text(self.tr.t("tooltip_menu"))
         self.menu_btn.set_popup(self._build_settings_menu())
@@ -527,15 +549,64 @@ class DashboardWindow(Gtk.Window):
 
     def _schedule_rescan(self) -> None:
         """Debounce interrupt-driven filesystem/Docker events before rescanning."""
-        if self._debounce_id is not None:
-            GLib.source_remove(self._debounce_id)
+        if self._closing or self._debounce_id is not None:
+            return
         self._debounce_id = GLib.timeout_add(600, self._run_event_rescan)
+
+    def _on_focus(self, *_args) -> bool:
+        if len(self.spaces) <= 1:
+            self._schedule_rescan()
+        return False
 
     def _run_event_rescan(self) -> bool:
         self._debounce_id = None
-        self._refresh_spaces(initial=False)
-        self.rebuild_view()
+        self._request_scan()
         return False
+
+    def _request_scan(self) -> None:
+        if self._closing:
+            return
+        if self._scan_busy:
+            self._scan_pending = True
+            return
+        self._scan_busy = True
+        if self.env_info['in_container']:
+            self._finish_scan([])
+            return
+
+        def scan():
+            GLib.idle_add(self._finish_scan, discover_gui_containers())
+
+        threading.Thread(target=scan, daemon=True).start()
+
+    def _finish_scan(self, snapshot) -> bool:
+        self._scan_busy = False
+        if self._closing:
+            return False
+        if self._scan_pending:
+            self._scan_pending = False
+            self._request_scan()
+            return False
+        if snapshot is not None:
+            self._refresh_spaces(snapshot=snapshot)
+            self.rebuild_view()
+        if self._scan_notify:
+            self._scan_notify = False
+            if snapshot is None:
+                self.show_toast(self.tr.t('docker_unavailable'))
+            else:
+                self.show_toast(self.tr.t('toast_scanned', count=len(self.apps), space=self.current_space['badge']))
+        return False
+
+    def _stop_event_watchers(self, *_args) -> None:
+        self._closing = True
+        if self._debounce_id is not None:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = None
+        for monitor in self._monitors:
+            monitor.cancel()
+        if self._docker_events:
+            self._docker_events.stop()
 
     def _start_event_watchers(self) -> None:
         """Attach kernel inotify watches on .desktop dirs and a blocking docker events stream (zero polling)."""
@@ -551,28 +622,8 @@ class DashboardWindow(Gtk.Window):
                     pass
 
         if not self.env_info["in_container"]:
-            def docker_event_loop() -> None:
-                try:
-                    proc = subprocess.Popen(
-                        [
-                            "docker", "events",
-                            "--filter", "type=container",
-                            "--filter", "event=start",
-                            "--filter", "event=stop",
-                            "--filter", "event=die",
-                            "--format", "{{.Action}}",
-                        ],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        text=True,
-                    )
-                    if proc.stdout:
-                        for _line in proc.stdout:
-                            GLib.idle_add(self._schedule_rescan)
-                except Exception:
-                    pass
-
-            threading.Thread(target=docker_event_loop, daemon=True).start()
+            self._docker_events = DockerEvents(lambda: GLib.idle_add(self._schedule_rescan))
+            threading.Thread(target=self._docker_events.run, daemon=True).start()
 
     def on_toggle_theme(self, _widget: Gtk.Widget) -> None:
         self.theme_name = "dark" if self.theme_name == "light" else "light"
@@ -714,9 +765,8 @@ class DashboardWindow(Gtk.Window):
         self.rebuild_view()
 
     def on_rescan(self, _btn: Gtk.Button) -> None:
-        self._refresh_spaces(initial=False)
-        self.rebuild_view()
-        self.show_toast(self.tr.t("toast_scanned", count=len(self.apps), space=self.current_space["badge"]))
+        self._scan_notify = True
+        self._request_scan()
 
     def on_launch_app(self, _btn: Gtk.Button, entry: dict[str, Any]) -> None:
         container = self.current_space.get("container") or None
@@ -819,6 +869,17 @@ def run_self_check() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ['--launch-docker']:
+        if len(args) != 3 or not taskbar_command(args[1], args[2]):
+            return 2
+        container, app_id = args[1:]
+        if not any(space['container'] == container for space in list_gui_containers()):
+            return 1
+        for entry in scan_container_desktop_apps(container):
+            if entry['id'] == f'docker:{container}:{app_id}':
+                launch_app(entry, container)
+                return 0
+        return 1
     if "--check" in args:
         return run_self_check()
 

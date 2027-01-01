@@ -29,7 +29,8 @@
 
 - **主屏 + 全部应用（A–Z）库** — 顶部分段切换器 `[ Home | All Apps ]` 零延迟瞬切；右键支持置顶、移出主页以及 `Run as Administrator...` 显式提权启动。
 - **统一空间切换（`DOCKER` 与 `HOST`）** — 运行在 WSL 宿主机上（容器永不挂载 `docker.sock`），左上角下拉切换运行中的 GUI Docker 容器与宿主机，支持纯 Linux 原生 `Console` 与 `Console (Windows)`，容器内默认以 `setpriv --no-new-privs` 运行。
-- **事件驱动自动刷新与任务栏图标同步** — 基于内核 `inotify`（`Gio.FileMonitor`）与 `docker events` 实现零轮询自动刷新，自动同步 256×256 WSLg 任务栏图标，并对宿主机 GTK4/libadwaita 应用注入 `ADW_DISABLE_PORTAL=1` 与原生 Wayland socket 避免启动卡顿。
+- **自动刷新与任务栏图标同步** — 监听 `inotify` 和 `docker events`。Docker 引擎重启后自动重连并重新扫描。暂时无法访问引擎时保留上次成功的列表，即使只有宿主机，也能打开空间菜单点击**重新扫描空间与应用**立即重试。任务栏图标按 256×256 同步。
+  同步的快捷方式使用 `wslg-dashboard --launch-docker 容器名 应用ID`，在启动时读取完整参数，避免 Windows 任务栏命令过长。目标容器需要处于运行状态。打开对应空间会更新旧版 Dashboard 生成的入口。如果 WSLg 仍缓存了旧命令，请先保存工作并退出 Docker Desktop，再在 PowerShell 执行 `wsl --shutdown`。该命令会停止所有 WSL 发行版。
 - **偏好设置、可扩展多语言与更新检查** — 支持浅色/深色主题、快捷键缩放（`Ctrl +` / `Ctrl -` / `Ctrl 0`）、独立 JSON 语言包（`locales/en.json`、`locales/zh_CN.json`），以及带 GitHub Releases 更新检查的「关于」页面。
 
 ---
@@ -114,8 +115,8 @@ wslg-dashboard
 
 - **高分屏指针热点对齐**（`weston-hotspot.patch`）
 - **Windows 任务栏图标 `app_id` 精确匹配**（`weston-taskbar-app-id.patch`）
-- **TSF Direct-Commit 文本桥接（`WSLDVCPlugin`）** — 转发无预编辑 TSF 提交，支持输入法中文标点与 Openless / Hex / Windows 语音输入直接上屏
-- **截图剪贴板桥接**（`Bridge-Claude-Screenshot.ps1`）
+- **Windows 输入法（`WSLDVCPlugin`）** — 已验证独立中文标点，通用听写尚待验证
+- **截图剪贴板桥接**（`Bridge-Claude-Screenshot.ps1`）— 可选助手，Dashboard 不会自动启动
 
 </details>
 

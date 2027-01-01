@@ -18,6 +18,7 @@
   "menu_zoom_reset": "重置缩放 (Ctrl 0)",
   "menu_custom_cmd": "新建自定义命令...",
   "menu_rescan": "重新扫描空间与应用",
+  "docker_unavailable": "Docker 暂时不可用，已保留上次的工作空间列表，正在重试。",
   "menu_preferences": "偏好设置...",
   "menu_about": "关于 WSLg Dashboard",
   "toast_default": "右键点击任意图标可置顶、移出主页或以管理员身份运行。",

@@ -4,14 +4,10 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 from typing import Any
-
-import gi
-
-gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import GdkPixbuf
 
 SYNC_ICON_DIR = pathlib.Path("/usr/local/share/wslg-dashboard/icons")
 SYNC_APP_DIRS = (
@@ -23,6 +19,9 @@ TARGET_ICON_SIZE = 256
 
 def _extract_icon_from_container(container: str, icon_name: str, dest_png: pathlib.Path) -> bool:
     """Locate the highest-resolution icon inside `container` and render it as a crisp 256x256 PNG."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
     if not icon_name:
         return False
 
@@ -84,6 +83,17 @@ def _pick_writable_app_dir() -> pathlib.Path | None:
     return None
 
 
+def taskbar_command(container: str, app_id: str) -> str | None:
+    # WSLDVCPlugin adds the wslg.exe path and distro arguments in a MAX_PATH
+    # buffer. Resolve the full command inside Docker at launch time instead.
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', container):
+        return None
+    if not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.+-]*', app_id):
+        return None
+    cmd = f'wslg-dashboard --launch-docker {container} {app_id}'
+    return cmd if len(cmd) <= 150 else None
+
+
 def sync_container_icons(container: str, apps: list[dict[str, Any]]) -> int:
     """Sync missing 256x256 PNG taskbar icons & .desktop entries for all apps in `container`."""
     app_dir = _pick_writable_app_dir()
@@ -99,40 +109,51 @@ def sync_container_icons(container: str, apps: list[dict[str, Any]]) -> int:
     for app in apps:
         raw_id = str(app.get("id", ""))
         app_id = raw_id.split(":", 2)[-1] if ":" in raw_id else raw_id
-        if not app_id:
+        command = taskbar_command(container, app_id)
+        if not command:
             continue
 
         # Never overwrite native Ubuntu .desktop files that weren't created by us
         desktop_file = app_dir / f"{app_id}.desktop"
+        content = ''
+        if desktop_file.is_symlink():
+            continue
         if desktop_file.exists():
             try:
                 content = desktop_file.read_text(encoding="utf-8", errors="ignore")
-                if "X-WSLg-Dashboard-Sync=true" not in content:
+                if "X-WSLg-Dashboard-Sync=true" not in content.splitlines():
                     continue
             except OSError:
                 continue
 
-        # Skip if already synced on disk
+        # Migrate cached entries even if the PNG already exists.
         icon_png = SYNC_ICON_DIR / f"{app_id}.png"
-        if desktop_file.is_file() and icon_png.is_file():
+        if icon_png.is_symlink():
             continue
 
         icon_spec = str(app.get("icon", "")).strip()
-        if not _extract_icon_from_container(container, icon_spec, icon_png):
+        if not icon_png.is_file() and not _extract_icon_from_container(container, icon_spec, icon_png):
             continue
 
+        label = ' '.join(str(app.get('name', app_id)).splitlines())
         entry_text = (
             "[Desktop Entry]\n"
             "Type=Application\n"
-            f"Name={app.get('name', app_id)}\n"
-            f"Exec=docker exec -d -e WAYLAND_DISPLAY=/display/wayland-0 {container} {app.get('command', '')}\n"
+            f"Name={label}\n"
+            f"Exec={command}\n"
             f"Icon={icon_png}\n"
             "Terminal=false\n"
             "Categories=Utility;\n"
             "X-WSLg-Dashboard-Sync=true\n"
         )
+        if entry_text == content:
+            continue
         try:
-            desktop_file.write_text(entry_text, encoding="utf-8")
+            with tempfile.TemporaryDirectory(dir=app_dir) as stage:
+                pending = pathlib.Path(stage) / desktop_file.name
+                pending.write_text(entry_text, encoding="utf-8")
+                pending.chmod(0o644)
+                pending.replace(desktop_file)
             synced += 1
         except OSError:
             continue

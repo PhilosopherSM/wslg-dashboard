@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-0.1.0}"
+VERSION="${1:-0.1.3}"
 PKG="wslg-dashboard"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -22,6 +22,7 @@ mkdir -p \
 cp "$ROOT_DIR"/app/*.py "$STAGE/usr/lib/$PKG/app/"
 cp "$ROOT_DIR"/locales/*.json "$STAGE/usr/lib/$PKG/locales/"
 cp "$ROOT_DIR/assets/$PKG.svg" "$STAGE/usr/lib/$PKG/assets/$PKG.svg"
+chmod 0644 "$STAGE/usr/lib/$PKG/app/"*.py "$STAGE/usr/lib/$PKG/locales/"*.json "$STAGE/usr/lib/$PKG/assets/$PKG.svg"
 cp "$ROOT_DIR/assets/$PKG.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/$PKG.svg"
 python3 - "$ROOT_DIR/assets/$PKG.svg" "$STAGE/usr/share/pixmaps/$PKG.png" << 'PYEOF'
 import sys, gi
